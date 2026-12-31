@@ -141,6 +141,11 @@ $payload = [pscustomobject]@{
 $payload | ConvertTo-Json -Depth 6 -Compress
 """
 
+_SOURCE_MISSING_OPTIONS_MARKERS = (
+    "cần bổ sung đề gốc",
+    "chưa trích xuất được từ đề gốc",
+)
+
 _MULTI_SELECT_PHRASES = (
     "select two",
     "select three",
@@ -372,11 +377,29 @@ def is_ocr_record_valid(
 
     if expected_letters:
         if len(non_empty_opts) < 2:
+            q_lower = question.lower()
+            if any(marker in q_lower for marker in _SOURCE_MISSING_OPTIONS_MARKERS):
+                return True
             return False
         if strict_options and any(letter not in non_empty_opts for letter in expected_letters):
             return False
 
     return True
+
+
+def _is_winrt_option_badge(token: str, x_pos: float, words: list[Any], width: float) -> bool:
+    """Phân biệt nhãn lựa chọn [A]..[H] với mạo từ tiếng Anh 'A' đứng đầu câu hỏi."""
+    if re.fullmatch(r"[A-Ha-h][.)]", token):
+        return width * 0.03 <= x_pos <= width * 0.095
+    if re.fullmatch(r"[A-Ha-h]", token):
+        if not (width * 0.055 <= x_pos <= width * 0.095):
+            return False
+        if len(words) <= 1:
+            return True
+        if isinstance(words[1], dict):
+            return float(words[1].get("x") or 0.0) >= width * 0.095
+        return True
+    return False
 
 
 def _ocr_with_windows_winrt(image_path: Path, model_tag: str = "windows-winrt-ocr") -> dict[str, Any]:
@@ -431,14 +454,14 @@ def _ocr_with_windows_winrt(image_path: Path, model_tag: str = "windows-winrt-oc
         if upper_text == "FU THANH LAM" or text.startswith("@"):
             continue
 
-        # Kiểm tra từ đầu tiên có phải nhãn lựa chọn A..H trong cột trái (x từ 3%..9.5% chiều rộng)
+        # Kiểm tra từ đầu tiên có phải nhãn lựa chọn A..H trong cột trái (tránh nhầm mạo từ 'A' đầu câu hỏi)
         matched_label = False
         if words and isinstance(words[0], dict):
             w0 = words[0]
             w0x = float(w0.get("x") or 0.0)
             w0y = float(w0.get("y") or ly)
             w0t = str(w0.get("text") or "").strip()
-            if width * 0.03 <= w0x <= width * 0.095 and re.fullmatch(r"[A-Ha-h][.)]?", w0t):
+            if _is_winrt_option_badge(w0t, w0x, words, width):
                 label = w0t[0].upper()
                 option_markers.append((label, w0y))
                 matched_label = True
@@ -452,7 +475,7 @@ def _ocr_with_windows_winrt(image_path: Path, model_tag: str = "windows-winrt-oc
                     content_lines.append((w0y, rest_x, " ".join(rest_words)))
 
         if not matched_label:
-            if width * 0.03 <= lx <= width * 0.095 and re.fullmatch(r"[A-Ha-h][.)]?", text):
+            if _is_winrt_option_badge(text, lx, words, width):
                 option_markers.append((text[0].upper(), ly))
             else:
                 content_lines.append((ly, lx, text))
@@ -484,8 +507,12 @@ def _ocr_with_windows_winrt(image_path: Path, model_tag: str = "windows-winrt-oc
                     break
             options_lines[assigned].append(text)
 
-    # Bỏ dòng số thứ tự câu đứng lẻ ở đầu (ví dụ "16", "23", "28")
-    if question_lines and re.fullmatch(r"\d{1,3}[.)]?", question_lines[0].strip()):
+    # Bỏ dòng số thứ tự / "Question: 1" đứng lẻ ở đầu (ví dụ "16", "23", "Question: I")
+    while question_lines and re.fullmatch(
+        r"(?:question\s*[:.]?\s*)?(?:\d{1,3}|[ivx]{1,4})[.)]?",
+        question_lines[0].strip(),
+        re.IGNORECASE,
+    ):
         question_lines = question_lines[1:]
 
     question = " ".join(question_lines).strip()
@@ -663,11 +690,14 @@ def _call_gemini_single_with_fallback(
         if win_result is not None and not win_result.get("error"):
             return win_result
 
+        err_msg = f"Lỗi gọi Gemini: {exc}"
+        if win_result is not None and win_result.get("error"):
+            err_msg = f"{err_msg} | Windows OCR: {win_result['error']}"
         return {
             "question": "",
             "options": {},
             "multi_select": False,
-            "error": f"Lỗi gọi Gemini: {exc}",
+            "error": err_msg,
             "model": primary_model,
             "ocr_at": datetime.now().isoformat(timespec="seconds"),
         }

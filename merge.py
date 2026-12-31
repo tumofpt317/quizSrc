@@ -272,6 +272,11 @@ def _finalize_group(group: dict[str, Any], fuzz: Any | None = None, threshold: f
         flags.append("⚠️ Thiếu đáp án AI")
     if ai_letter_unmatched:
         flags.append("⚠️ Chữ cái đáp án không khớp với lựa chọn OCR")
+    rep_q_lower = (rep["question"] or "").lower()
+    if not rep_options and any(
+        marker in rep_q_lower for marker in ("cần bổ sung đề gốc", "chưa trích xuất được từ đề gốc")
+    ):
+        flags.append("⚠️ Đề gốc trên web thiếu phương án lựa chọn")
 
     primary_ai_key: tuple[str, ...] = ()
     primary_ai_contents: list[str] = []
