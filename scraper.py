@@ -28,7 +28,7 @@ from site_selectors import EXAM_PAGE, MODAL_VIEWER, SUBJECT_PAGE
 logger = logging.getLogger(__name__)
 
 _COUNTER_RE = re.compile(r"(\d+)\s*/\s*(\d+)")
-_MEDIA_ID_RE = re.compile(r"/media-gateway/([0-9a-fA-F\-]+)")
+_MEDIA_ID_RE = re.compile(r"/media-gateway/([^/?#]+)")
 _EXAM_ID_RE = re.compile(r"/exams/([^/?#]+)")
 _QUESTION_COUNT_RE = re.compile(r"(\d+)\s*(?:câu|ảnh|mục)", re.IGNORECASE)
 _TOTAL_VOTES_RE = re.compile(r"(\d+)\s*người", re.IGNORECASE)
@@ -86,11 +86,11 @@ def parse_counter_text(text: str) -> tuple[int, int] | None:
 
 
 def extract_media_id(url: str) -> str:
-    """Trích xuất UUID media_id từ URL /media-gateway/<media_id>?..."""
+    """Trích xuất định danh media_id từ URL /media-gateway/<media_id>?... (hỗ trợ UUID, q_*, BANK__*, v.v.)."""
     if not url:
         return ""
     match = _MEDIA_ID_RE.search(url)
-    return match.group(1) if match else ""
+    return urllib.parse.unquote(match.group(1)).strip() if match else ""
 
 
 def parse_ai_answer_letters(title_text: str) -> str:
@@ -1001,6 +1001,21 @@ def _read_modal_snapshot(page: Any) -> dict[str, Any]:
             expModeBtn && expModeBtn.offsetParent !== null && window.getComputedStyle(expModeBtn).display !== 'none'
           );
 
+          let galleryQuestionId = '';
+          let galleryHasAnswer = false;
+          if (imgEl && Array.isArray(window.__FUO_PAGE_GALLERY__)) {
+            const curSrc = imgEl.getAttribute('src') || imgEl.currentSrc || '';
+            const hit = window.__FUO_PAGE_GALLERY__.find(
+              (it) => it && ((it.media_id && curSrc.includes(it.media_id)) || it.src === curSrc)
+            );
+            if (hit) {
+              if (hit.question_id) {
+                galleryQuestionId = String(hit.question_id);
+              }
+              galleryHasAnswer = Boolean(hit.has_answer);
+            }
+          }
+
           return {
             modalOpen: Boolean(modal),
             counterText: counterEl ? (counterEl.textContent || '').trim() : '',
@@ -1020,6 +1035,8 @@ def _read_modal_snapshot(page: Any) -> dict[str, Any]:
             aiExplanationRaw: expBodyEl ? extractCleanExpText(expBodyEl) : '',
             expBtnVisible,
             expBtnIsShort: Boolean(expModeBtn && expModeBtn.classList.contains(sel.expShortClass)),
+            galleryQuestionId,
+            galleryHasAnswer,
             pollMediaId: pollCardEl ? (pollCardEl.getAttribute('data-poll-media-id') || '') : '',
             pollSummaryRaw: pollSubEl ? (pollSubEl.textContent || '').trim() : '',
             pollOptions,
@@ -1083,10 +1100,13 @@ def _wait_for_question_ready(
 ) -> dict[str, Any]:
     """Chờ cho tới khi bộ đếm, ảnh và khung đáp án bên phải đồng bộ cho câu hỏi mới."""
     timeout_s = (timeout_ms or config.QUESTION_SWITCH_TIMEOUT_MS) / 1000.0
-    deadline = time.monotonic() + timeout_s
+    start_t = time.monotonic()
+    deadline = start_t + timeout_s
+    last_snap: dict[str, Any] | None = None
 
     while time.monotonic() < deadline:
         snap = _read_modal_snapshot(page)
+        last_snap = snap
         if not snap["modalOpen"]:
             time.sleep(0.15)
             continue
@@ -1125,9 +1145,11 @@ def _wait_for_question_ready(
             continue
 
         img_media_id = extract_media_id(img_src)
-        poll_media_id = snap["pollMediaId"]
-        if poll_media_id and img_media_id:
-            if poll_media_id != img_media_id:
+        gallery_qid = str(snap.get("galleryQuestionId") or "").strip()
+        poll_media_id = str(snap.get("pollMediaId") or "").strip()
+        valid_poll_ids = {x for x in (img_media_id, gallery_qid) if x}
+        if poll_media_id and valid_poll_ids:
+            if poll_media_id not in valid_poll_ids:
                 time.sleep(0.15)
                 continue
         elif prev_comments_html:
@@ -1137,10 +1159,24 @@ def _wait_for_question_ready(
                 time.sleep(0.15)
                 continue
 
+        sidebar_empty = not poll_media_id and not str(snap.get("commentsText") or "").strip()
+        missing_expected_answer = bool(snap.get("galleryHasAnswer")) and not bool(snap.get("hasAnswerCard"))
+        if (sidebar_empty or missing_expected_answer) and (time.monotonic() - start_t) < min(3.5, timeout_s * 0.6):
+            time.sleep(0.15)
+            continue
+
         return snap
 
+    diag = ""
+    if last_snap:
+        diag = (
+            f" [counter={last_snap.get('counterText')!r}, "
+            f"img_media_id={extract_media_id(last_snap.get('imgSrc') or '')!r}, "
+            f"poll_media_id={last_snap.get('pollMediaId')!r}, "
+            f"commentsLoading={last_snap.get('commentsLoading')}]"
+        )
     raise TimeoutError(
-        f"Quá thời gian chờ tải dữ liệu câu hỏi (expected_index={expected_index}, timeout={timeout_s:.1f}s)."
+        f"Quá thời gian chờ tải dữ liệu câu hỏi (expected_index={expected_index}, timeout={timeout_s:.1f}s).{diag}"
     )
 
 
