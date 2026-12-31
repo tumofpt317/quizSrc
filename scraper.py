@@ -276,6 +276,116 @@ def _find_free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+_PROFILE_CLEANUP_PS = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$target = [string]$env:QUIZ_PROFILE_DIR
+if (-not $target) { exit 0 }
+$targetLower = $target.ToLowerInvariant()
+$procs = Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe' OR Name='msedge.exe' OR Name='chromium.exe'"
+foreach ($p in $procs) {
+  $cmd = [string]$p.CommandLine
+  if ($cmd -and $cmd.ToLowerInvariant().Contains($targetLower)) {
+    [Console]::Out.WriteLine($p.ProcessId)
+  }
+}
+"""
+
+
+def _is_profile_locked() -> bool:
+    """Kiểm tra ./browser_profile có đang bị tiến trình trình duyệt khác khoá hay không."""
+    profile_dir = config.BROWSER_PROFILE_DIR
+    lock_path = profile_dir / "lockfile"
+    if lock_path.exists():
+        try:
+            with lock_path.open("ab"):
+                pass
+        except OSError:
+            return True
+    if (profile_dir / "SingletonLock").exists():
+        return True
+    return False
+
+
+def _kill_process_tree(pid: int, force: bool = True) -> None:
+    """Kết thúc tiến trình trình duyệt cùng toàn bộ tiến trình con của nó."""
+    if pid <= 0:
+        return
+    if os.name == "nt":
+        cmd = ["taskkill", "/PID", str(pid), "/T"]
+        if force:
+            cmd.append("/F")
+        try:
+            subprocess.run(cmd, capture_output=True, check=False, timeout=10)
+        except Exception as exc:
+            logger.debug("taskkill thất bại cho PID %s: %s", pid, exc)
+    else:
+        try:
+            import signal
+
+            os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def _find_profile_browser_pids() -> list[int]:
+    """Tìm các PID trình duyệt đang dùng đúng thư mục ./browser_profile (không đụng trình duyệt cá nhân)."""
+    if os.name != "nt":
+        return []
+    profile_str = str(config.BROWSER_PROFILE_DIR.resolve())
+    env = os.environ.copy()
+    env["QUIZ_PROFILE_DIR"] = profile_str
+    encoded_cmd = base64.b64encode(_PROFILE_CLEANUP_PS.encode("utf-16-le")).decode("ascii")
+    try:
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded_cmd],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=10,
+        )
+        pids: list[int] = []
+        for line in (proc.stdout or "").splitlines():
+            s = line.strip()
+            if s.isdigit():
+                pids.append(int(s))
+        return list(dict.fromkeys(pids))
+    except Exception as exc:
+        logger.debug("Không dò được PID trình duyệt của ./browser_profile: %s", exc)
+        return []
+
+
+def _cleanup_stale_profile_browsers() -> None:
+    """Tự động đóng gọn tiến trình trình duyệt cũ còn giữ khoá ./browser_profile."""
+    if not _is_profile_locked():
+        return
+
+    logger.info("Phát hiện tiến trình trình duyệt cũ đang giữ ./browser_profile — đang tự động đóng gọn...")
+
+    # Lượt 1: đóng nhẹ để trình duyệt kịp lưu cookie nếu là cửa sổ đăng nhập đang mở
+    pids = _find_profile_browser_pids()
+    for pid in pids:
+        _kill_process_tree(pid, force=False)
+
+    grace_deadline = time.monotonic() + 1.8
+    while time.monotonic() < grace_deadline:
+        if not _is_profile_locked():
+            return
+        time.sleep(0.2)
+
+    # Lượt 2: ép đóng toàn bộ cây tiến trình headless/mồ côi còn bám lockfile
+    pids = _find_profile_browser_pids()
+    for pid in pids:
+        _kill_process_tree(pid, force=True)
+
+    force_deadline = time.monotonic() + 3.0
+    while time.monotonic() < force_deadline:
+        if not _is_profile_locked():
+            return
+        time.sleep(0.2)
+
+
 def _wait_for_cdp(port: int, proc: subprocess.Popen[Any], timeout_s: float = 15.0) -> None:
     """Chờ cổng remote debugging CDP của trình duyệt sẵn sàng."""
     url = f"http://127.0.0.1:{port}/json/version"
@@ -355,6 +465,7 @@ def _open_browser_context(
     cmd.append("about:blank")
 
     logger.info("Khởi chạy trình duyệt %s (%s) với profile: %s", browser_name, exe_path, config.BROWSER_PROFILE_DIR)
+    _cleanup_stale_profile_browsers()
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.DEVNULL,
@@ -393,14 +504,17 @@ def _open_browser_context(
 
         if proc.poll() is None:
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                logger.debug("Trình duyệt chưa thoát sau 5 giây, tiến hành terminate.")
-                proc.terminate()
+                logger.debug("Trình duyệt chưa thoát sau 3 giây, tiến hành đóng cả cây tiến trình (PID %s).", proc.pid)
+                _kill_process_tree(proc.pid, force=True)
                 try:
-                    proc.wait(timeout=5)
+                    proc.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+
+        if _is_profile_locked():
+            _cleanup_stale_profile_browsers()
 
 
 def _get_or_create_page(context: Any):
@@ -538,6 +652,7 @@ def run_login(
         return
 
     browser_name, exe_path = found
+    _cleanup_stale_profile_browsers()
     _prepare_profile_for_browser(browser_name, str(exe_path), reset=reset)
 
     login_url = f"{config.BASE_URL}/account/login"

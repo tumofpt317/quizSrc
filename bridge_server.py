@@ -266,7 +266,18 @@ class _JobManager:
             self._stop_requested = True
             proc = self._proc
         if proc is not None and proc.poll() is None:
-            proc.terminate()
+            if os.name == "nt":
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                        capture_output=True,
+                        check=False,
+                        timeout=10,
+                    )
+                except Exception:
+                    proc.terminate()
+            else:
+                proc.terminate()
             try:
                 proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
