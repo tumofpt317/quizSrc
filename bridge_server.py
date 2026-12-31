@@ -78,7 +78,7 @@ class _JobManager:
             return "Đăng nhập trình duyệt", [("Đăng nhập Google", args)]
 
         subject = str(params.get("subject", "")).strip().upper()
-        if action in ("scrape", "merge", "export", "repair", "run_all"):
+        if action in ("scrape", "merge", "export", "html", "repair", "run_all"):
             if not _SUBJECT_RE.match(subject):
                 raise ValueError("Mã môn không hợp lệ (ví dụ hợp lệ: ENW493C, PRF192, DBI202).")
 
@@ -124,7 +124,11 @@ class _JobManager:
 
         if action == "export":
             args = [python_exe, "-u", main_py, "export", "--subject", subject]
-            return f"Xuất file {subject}", [("Xuất file ôn tập", args)]
+            return f"Xuất MD & HTML {subject}", [("Xuất Markdown & HTML", args)]
+
+        if action == "html":
+            args = [python_exe, "-u", main_py, "html", "--subject", subject, "--open"]
+            return f"Mở HTML ôn tập {subject}", [("Chuyển & mở HTML", args)]
 
         if action == "repair":
             args = [python_exe, "-u", main_py, "repair", "--subject", subject, "--browser", browser]
@@ -416,7 +420,7 @@ def _collect_subject_stats(subject: str) -> dict[str, Any]:
                 flagged_questions = int(mdata.get("flagged_count") or 0)
             except Exception:
                 pass
-        for fname in (f"{target}.md",):
+        for fname in (f"{target}.md", f"{target}.html"):
             if (config.OUTPUT_DIR / fname).exists():
                 exported_files.append(fname)
 
@@ -554,6 +558,20 @@ class _BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "env": _read_env_status()})
             except ValueError as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        if parsed.path == "/api/open-html":
+            subject = str(body.get("subject", "")).strip().upper()
+            if not _SUBJECT_RE.match(subject):
+                self._send_json({"ok": False, "error": "Mã môn không hợp lệ."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                import export as export_mod
+
+                html_path = export_mod.run_html(subject=subject, open_browser=True)
+                self._send_json({"ok": True, "path": str(html_path)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
             return
 
         if parsed.path == "/api/open-output":

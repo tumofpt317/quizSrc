@@ -18,6 +18,7 @@ const els = {
   btnOcr: document.getElementById("btnOcr"),
   btnMerge: document.getElementById("btnMerge"),
   btnExport: document.getElementById("btnExport"),
+  btnOpenHtml: document.getElementById("btnOpenHtml"),
   btnOpenOutput: document.getElementById("btnOpenOutput"),
   btnStop: document.getElementById("btnStop"),
   exportedFiles: document.getElementById("exportedFiles"),
@@ -256,6 +257,35 @@ async function stopAction() {
   }
 }
 
+async function openHtmlStudy() {
+  const subject = getSubject();
+  if (!/^[A-Z0-9]{2,15}$/.test(subject)) {
+    els.logOutput.textContent = "[Lỗi] Hãy nhập mã môn hợp lệ (ví dụ: ENW493C).";
+    els.subjectInput.focus();
+    return;
+  }
+  try {
+    const resp = await fetch(`${BRIDGE_BASE}/api/open-html`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subject }),
+    });
+    if (resp.status === 404) {
+      await runAction("export");
+      return;
+    }
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      els.logOutput.textContent = `[Lỗi] ${data.error || "Không mở được trang HTML ôn tập."}`;
+      return;
+    }
+    els.logOutput.textContent = `Đã tạo & mở trang HTML ôn tập:\n${data.path}`;
+    await fetchStatus();
+  } catch (_) {
+    setBridgeOnline(false);
+  }
+}
+
 async function openOutputFolder() {
   try {
     const resp = await fetch(`${BRIDGE_BASE}/api/open-output`, { method: "POST" });
@@ -306,6 +336,7 @@ function wireEvents() {
   });
 
   els.btnStop.addEventListener("click", stopAction);
+  els.btnOpenHtml.addEventListener("click", openHtmlStudy);
   els.btnOpenOutput.addEventListener("click", openOutputFolder);
   els.btnSaveEnv.addEventListener("click", saveEnvConfig);
 

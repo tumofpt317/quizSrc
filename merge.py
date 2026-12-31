@@ -51,6 +51,27 @@ def normalize_text(raw: str) -> str:
     return re.sub(r"\s+", " ", "".join(cleaned_chars)).strip()
 
 
+_LEADING_QUESTION_NUM_RE = re.compile(r"^\s*question\s*:?\s*\d+\s*[\r\n]+", re.IGNORECASE)
+
+
+def clean_question_text(raw: str) -> str:
+    """Loại bỏ dòng rác dạng 'Question: 13' đứng riêng ở đầu câu hỏi."""
+    if not raw:
+        return ""
+    cleaned = _LEADING_QUESTION_NUM_RE.sub("", raw).strip()
+    return cleaned
+
+
+def clean_option_text(letter: str, raw: str) -> str:
+    """Loại bỏ tiền tố nhãn bị OCR lặp lại ở đầu lựa chọn (ví dụ 'c.Single instrumental')."""
+    text = (raw or "").strip()
+    if not text or not letter:
+        return text
+    ltr = re.escape(letter.strip())
+    pattern = re.compile(rf"^{ltr}\s*[.)]\s*", re.IGNORECASE)
+    return pattern.sub("", text).strip() or text
+
+
 def _compute_sha256_safe(file_path: Path | None) -> str:
     if not file_path or not file_path.exists():
         return ""
@@ -115,13 +136,14 @@ def _load_subject_occurrences(subject: str) -> list[dict[str, Any]]:
                 if sha and isinstance(cache.get(sha), dict):
                     ocr_record = cache[sha]
 
-            question_text = str((ocr_record or {}).get("question") or "").strip()
+            question_text = clean_question_text(str((ocr_record or {}).get("question") or "").strip())
             options_raw = (ocr_record or {}).get("options") or {}
-            options: dict[str, str] = {
-                str(k).strip().upper(): str(v).strip()
-                for k, v in options_raw.items()
-                if str(k).strip()
-            }
+            options: dict[str, str] = {}
+            for k, v in options_raw.items():
+                lbl = str(k).strip().upper()
+                if not lbl:
+                    continue
+                options[lbl] = clean_option_text(lbl, str(v))
             multi_select = bool((ocr_record or {}).get("multi_select", False))
             ocr_error = str((ocr_record or {}).get("error") or "").strip()
             ocr_status = "missing"
@@ -163,7 +185,7 @@ def _save_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     os.replace(tmp_path, path)
 
 
-def _finalize_group(group: dict[str, Any]) -> dict[str, Any]:
+def _finalize_group(group: dict[str, Any], fuzz: Any | None = None, threshold: float = 90.0) -> dict[str, Any]:
     """Tổng hợp câu hỏi duy nhất, quy đổi đáp án theo nội dung và gắn cờ ⚠️."""
     occs: list[dict[str, Any]] = group["occurrences"]
     rep = max(
@@ -176,6 +198,7 @@ def _finalize_group(group: dict[str, Any]) -> dict[str, Any]:
     )
 
     rep_options: dict[str, str] = rep["options"]
+    rep_norm_by_letter = {k: normalize_text(v) for k, v in rep_options.items() if normalize_text(v)}
     flags: list[str] = []
 
     if all(o["ocr_status"] == "missing" for o in occs):
@@ -189,6 +212,25 @@ def _finalize_group(group: dict[str, Any]) -> dict[str, Any]:
         if o["exam_id"] not in exam_ids:
             exam_ids.append(o["exam_id"])
             exam_names.append(o["exam_name"])
+
+    def _map_to_canonical_option(norm_val: str, display_val: str) -> tuple[str, str]:
+        """Ánh xạ lựa chọn về bản đại diện (chính xác hoặc fuzzy) để tránh cờ mâu thuẫn giả do OCR."""
+        if not norm_val:
+            return norm_val, display_val
+        for rk, r_norm in rep_norm_by_letter.items():
+            if norm_val == r_norm:
+                return r_norm, rep_options[rk]
+        if fuzz is not None and rep_norm_by_letter:
+            best_key = ""
+            best_score = 0.0
+            for rk, r_norm in rep_norm_by_letter.items():
+                score = float(fuzz.token_set_ratio(norm_val, r_norm))
+                if score > best_score:
+                    best_score = score
+                    best_key = rk
+            if best_key and best_score >= threshold:
+                return rep_norm_by_letter[best_key], rep_options[best_key]
+        return norm_val, display_val
 
     # Quy đổi đáp án từng đề về nội dung lựa chọn chuẩn hoá để so sánh xuyên đề
     answer_key_counts: Counter[tuple[str, ...]] = Counter()
@@ -207,8 +249,9 @@ def _finalize_group(group: dict[str, Any]) -> dict[str, Any]:
             display_contents: list[str] = []
             for letter in o["ai_letters"]:
                 if letter in opts and opts[letter].strip():
-                    norm_contents.append(norm_by_letter[letter])
-                    display_contents.append(opts[letter].strip())
+                    c_norm, c_disp = _map_to_canonical_option(norm_by_letter[letter], opts[letter].strip())
+                    norm_contents.append(c_norm)
+                    display_contents.append(c_disp)
                 else:
                     if opts:
                         ai_letter_unmatched = True
@@ -217,7 +260,7 @@ def _finalize_group(group: dict[str, Any]) -> dict[str, Any]:
             key = tuple(sorted(set(norm_contents)))
             answer_key_counts[key] += 1
             if key not in answer_display_by_key:
-                answer_display_by_key[key] = display_contents
+                answer_display_by_key[key] = list(dict.fromkeys(display_contents))
 
     if len(answer_key_counts) > 1:
         conflict_parts = [
@@ -340,7 +383,7 @@ def run_merge(subject: str) -> None:
             groups.append(new_group)
             exact_index[exact_key] = new_group
 
-    merged_items = [_finalize_group(grp) for grp in groups]
+    merged_items = [_finalize_group(grp, fuzz=fuzz, threshold=threshold) for grp in groups]
     merged_items.sort(
         key=lambda item: (item["exam_count"], item["occurrence_count"]),
         reverse=True,

@@ -168,12 +168,36 @@ def build_parser() -> argparse.ArgumentParser:
     # export
     export_parser = subparsers.add_parser(
         "export",
-        help="Xuất bản tổng hợp ra file Markdown (output/<MA_MON>.md).",
+        help="Xuất bản tổng hợp ra file Markdown (output/<MA_MON>.md) và HTML học tập (output/<MA_MON>.html).",
     )
     export_parser.add_argument(
         "--subject",
         required=True,
         help="Mã môn học cần xuất file (ví dụ: ENW493C).",
+    )
+
+    # html
+    html_parser = subparsers.add_parser(
+        "html",
+        help="Chuyển file Markdown (.md) sang trang HTML học tập tương tác.",
+    )
+    html_parser.add_argument(
+        "--subject",
+        default=None,
+        help="Mã môn học (chuyển từ output/<MA_MON>.md).",
+    )
+    html_parser.add_argument(
+        "--file",
+        dest="md_file",
+        default=None,
+        help="Đường dẫn tới file .md bất kỳ muốn chuyển sang .html.",
+    )
+    html_parser.add_argument(
+        "--open",
+        dest="open_browser",
+        action="store_true",
+        default=False,
+        help="Tự mở trang HTML vừa tạo trên trình duyệt.",
     )
 
     # repair
@@ -249,6 +273,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             merge.run_merge(subject=args.subject.upper())
         elif args.command == "export":
             export.run_export(subject=args.subject.upper())
+        elif args.command == "html":
+            export.run_html(
+                subject=args.subject.upper() if args.subject else None,
+                md_file=args.md_file,
+                open_browser=bool(args.open_browser),
+            )
         elif args.command == "repair":
             repair.run_repair(
                 subject=args.subject.upper(),

@@ -1,6 +1,6 @@
 # Tool thu thập và tổng hợp đề thi futhanhlam.tech
 
-Tool Python dùng **Playwright** + **Gemini API (`google-genai`)** kèm **Extension Chrome/Brave có sẵn nút bấm** để tự động thu thập câu hỏi trắc nghiệm từ tài khoản hợp lệ của bạn trên `futhanhlam.tech`, đọc chữ trong ảnh bằng Gemini OCR, lọc trùng giữa các đề và xuất **1 file Markdown tổng hợp (`output/<MA_MON>.md`)** gọn sạch (chỉ câu hỏi, các lựa chọn và đáp án; không lưu giải thích hay bình luận).
+Tool Python dùng **Playwright** + **Gemini API (`google-genai`)** kèm **Extension Chrome/Brave có sẵn nút bấm** để tự động thu thập câu hỏi trắc nghiệm từ tài khoản hợp lệ của bạn trên `futhanhlam.tech`, đọc chữ trong ảnh bằng Gemini OCR, lọc trùng giữa các đề và xuất **file Markdown tối giản (`output/<MA_MON>.md`)** cùng **trang HTML học tập tương tác (`output/<MA_MON>.html`)** (chỉ câu hỏi, các lựa chọn, đáp án; câu nghi ngờ chỉ gắn `⚠️`, không có chú thích, không hiện số lần xuất hiện ở các đề, không lưu giải thích hay bình luận).
 
 ---
 
@@ -23,8 +23,9 @@ Thay vì gõ lệnh trong terminal, bạn có thể bấm nút ngay trên trình
 - **📥 Thu thập đề:** Tự động mở từng đề, tải ảnh gốc và lấy đáp án AI (lưu sau mỗi câu, chạy lại tự bỏ qua câu đã tải; không lưu giải thích hay bình luận).
 - **🤖 Đọc ảnh OCR:** Gửi ảnh theo lô lên Gemini API để chép nguyên văn câu hỏi & lựa chọn A/B/C/D (có cache SHA-256 và giới hạn RPM).
 - **🧩 Lọc trùng & Gộp:** Gộp câu trùng/gần trùng kể cả khi đảo thứ tự đáp án, gắn cờ `⚠️` nếu đáp án mâu thuẫn giữa các đề hoặc lỗi OCR.
-- **📄 Xuất Markdown (.md):** Xuất duy nhất file `output/<MA_MON>.md` gọn sạch (câu hỏi + lựa chọn + **đáp án in đậm**).
-- **🚀 Chạy trọn gói:** Tự động chạy liên hoàn `Thu thập đề → OCR → Lọc trùng & Gộp → Xuất Markdown (.md)`.
+- **📄 Xuất MD & HTML:** Xuất `output/<MA_MON>.md` (tối giản) và `output/<MA_MON>.html` (trang học tập tương tác offline có tìm kiếm nhanh, chế độ Tự luyện chấm điểm, lọc `⚠️`, giao diện Tối/Sáng).
+- **🌐 Mở HTML ôn tập:** Chuyển trực tiếp từ `output/<MA_MON>.md` (giữ nguyên mọi chỉnh sửa tay nếu có) sang `.html` và mở ngay trên trình duyệt.
+- **🚀 Chạy trọn gói:** Tự động chạy liên hoàn `Thu thập đề → OCR → Lọc trùng & Gộp → Xuất MD & HTML`.
 - **🔧 Quét & Sửa câu lỗi:** Tự động phát hiện và khắc phục ảnh bị thiếu/hỏng (tải bù từ web), câu bị lỗi OCR/rỗng/thiếu lựa chọn (ưu tiên Gemini ảnh đơn, tự chuyển Windows WinRT OCR cục bộ nếu lỗi hoặc bị chặn `recitation`), rồi tự gộp và xuất lại `output/<MA_MON>.md`.
 - **📂 Mở Output:** Mở nhanh thư mục chứa kết quả.
 - **⚙️ Cài đặt Gemini API Key:** Dán `GEMINI_API_KEY` và chọn model ngay trên Extension (không cần mở file `.env`).
@@ -78,8 +79,12 @@ python main.py ocr --subject ENW493C
 # Bước 4: Lọc trùng & gộp câu hỏi
 python main.py merge --subject ENW493C
 
-# Bước 5: Xuất file tổng hợp Markdown (output/<MA_MON>.md)
+# Bước 5: Xuất file tổng hợp Markdown & HTML (output/<MA_MON>.md và .html)
 python main.py export --subject ENW493C
+
+# Chuyển riêng từ file .md (kể cả sau khi sửa tay) sang .html và mở ngay trên trình duyệt
+python main.py html --subject ENW493C --open
+python main.py html --file output/ENW493C.md --open
 
 # Tự quét & khắc phục câu bị lỗi ảnh / OCR (thêm --offline để dùng thẳng Windows OCR cục bộ)
 python main.py repair --subject ENW493C
@@ -110,7 +115,7 @@ QuizSrc/
 ├── scraper.py           # login, scrape (tự động + resume) & inspect
 ├── ocr.py               # Gemini API OCR theo lô + rate limit + SHA-256 cache
 ├── merge.py             # Chuẩn hoá, lọc trùng, quy đổi đáp án & gắn cờ ⚠️
-├── export.py            # Xuất file Markdown duy nhất (output/<MA_MON>.md)
+├── export.py            # Xuất Markdown tối giản (.md) & chuyển sang HTML học tập (.html)
 ├── requirements.txt
 ├── .env.example
 ├── browser_profile/     # Phiên đăng nhập riêng (bỏ qua trong git)
