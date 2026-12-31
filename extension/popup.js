@@ -4,6 +4,8 @@ const els = {
   bridgeBadge: document.getElementById("bridgeBadge"),
   offlineBox: document.getElementById("offlineBox"),
   subjectInput: document.getElementById("subjectInput"),
+  btnRefreshSubject: document.getElementById("btnRefreshSubject"),
+  subjectWebInfo: document.getElementById("subjectWebInfo"),
   typeSelect: document.getElementById("typeSelect"),
   limitSelect: document.getElementById("limitSelect"),
   headlessCheck: document.getElementById("headlessCheck"),
@@ -46,6 +48,211 @@ const actionButtons = [
 
 let pollTimer = null;
 let lastLogSignature = "";
+let lastWebExamsInfo = null; // { subject, examType, title, exams: [{id, count}] }
+let webCheckSeq = 0;
+
+const EXAM_TYPE_LABELS = {
+  FE: "Đề FE",
+  PE: "Đề PE",
+  all: "Tất cả",
+};
+
+function escapeHtml(text) {
+  return String(text || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function resetLimitOptionLabels() {
+  const defaults = [
+    ["", "Toàn bộ đề"],
+    ["1", "Thử 1 đề"],
+    ["3", "3 đề"],
+    ["5", "5 đề"],
+  ];
+  Array.from(els.limitSelect.options).forEach((opt) => {
+    const found = defaults.find(([val]) => val === opt.value);
+    if (found) opt.textContent = found[1];
+  });
+}
+
+function renderSubjectWebSummary() {
+  if (!lastWebExamsInfo || lastWebExamsInfo.subject !== getSubject() || lastWebExamsInfo.examType !== els.typeSelect.value) {
+    return;
+  }
+  const { subject, examType, title, exams } = lastWebExamsInfo;
+  const totalExams = exams.length;
+  const totalQuestions = exams.reduce((sum, ex) => sum + ex.count, 0);
+
+  const sumFirst = (n) => exams.slice(0, n).reduce((sum, ex) => sum + ex.count, 0);
+  Array.from(els.limitSelect.options).forEach((opt) => {
+    if (opt.value === "") {
+      opt.textContent = `Toàn bộ (${totalExams} đề · ${totalQuestions} câu)`;
+    } else if (opt.value === "1") {
+      opt.textContent = totalExams >= 1 ? `Thử 1 đề (${sumFirst(1)} câu)` : "Thử 1 đề";
+    } else {
+      const n = Number(opt.value);
+      const take = Math.min(n, totalExams);
+      opt.textContent = totalExams > 0 ? `${n} đề (${sumFirst(take)} câu)` : `${n} đề`;
+    }
+  });
+
+  const typeLabel = EXAM_TYPE_LABELS[examType] || examType;
+  const limitRaw = els.limitSelect.value;
+  let willScanText = `Sẽ quét: <strong>${totalExams} đề · ${totalQuestions} câu</strong>`;
+  if (limitRaw) {
+    const take = Math.min(Number(limitRaw), totalExams);
+    willScanText = `Sẽ quét: <strong>${take} đề · ${sumFirst(take)} câu</strong>`;
+  }
+
+  const cleanTitle = title || subject;
+  if (totalExams === 0) {
+    els.subjectWebInfo.className = "subject-web-info is-warn";
+    els.subjectWebInfo.innerHTML =
+      `<div class="sw-title">📘 ${escapeHtml(cleanTitle)}</div>` +
+      `<div>Không có đề thuộc mục <strong>${escapeHtml(typeLabel)}</strong>.</div>`;
+    return;
+  }
+
+  els.subjectWebInfo.className = "subject-web-info is-ok";
+  els.subjectWebInfo.innerHTML =
+    `<div class="sw-title">📘 ${escapeHtml(cleanTitle)}</div>` +
+    `<div>Trên web (${escapeHtml(typeLabel)}): <strong>${totalExams} đề · ${totalQuestions} câu</strong> → ${willScanText}</div>`;
+}
+
+function parseExamsFromDocument(doc, examType) {
+  const rows = Array.from(doc.querySelectorAll("main.fuo-main .fuo-card .exam-list-row"));
+  const wanted = String(examType || "all").toUpperCase();
+  const parsed = [];
+
+  for (const row of rows) {
+    const viewLink = row.querySelector('a.btn[href^="/exams/"]');
+    const codeLink = row.querySelector('a[href^="/exams/"]:not(.btn)');
+    const href = (viewLink && viewLink.getAttribute("href")) || (codeLink && codeLink.getAttribute("href")) || "";
+    const idMatch = href.match(/\/exams\/([^/?#]+)/);
+    if (!idMatch) continue;
+
+    const isFe = Boolean(row.querySelector(".badge-fe"));
+    const isPe = Boolean(row.querySelector(".badge-pe"));
+    const detectedType = isFe ? "FE" : isPe ? "PE" : "OTHER";
+    if ((wanted === "FE" || wanted === "PE") && detectedType !== wanted) {
+      continue;
+    }
+
+    const text = row.textContent || "";
+    const countMatch = text.match(/(\d+)\s*(?:câu|ảnh|mục)/i);
+    const count = countMatch ? Number(countMatch[1]) : 0;
+    parsed.push({ id: idMatch[1], count });
+  }
+  return parsed;
+}
+
+async function checkSubjectOnWeb() {
+  const subject = getSubject();
+  const examType = els.typeSelect.value;
+  if (!/^[A-Z0-9]{2,15}$/.test(subject)) {
+    lastWebExamsInfo = null;
+    resetLimitOptionLabels();
+    els.subjectWebInfo.className = "subject-web-info is-warn";
+    els.subjectWebInfo.textContent = "⚠️ Mã môn chưa hợp lệ (ví dụ: ENW493C, PRF192, DBI202).";
+    return;
+  }
+
+  const seq = ++webCheckSeq;
+  const tabParam = examType === "FE" ? "fe" : examType === "PE" ? "pe" : "exams";
+  const startUrl = `https://futhanhlam.tech/subjects/${encodeURIComponent(subject)}?tab=${tabParam}`;
+
+  els.btnRefreshSubject.disabled = true;
+  els.btnRefreshSubject.textContent = "⏳ Đang tải...";
+  els.subjectWebInfo.className = "subject-web-info is-loading";
+  els.subjectWebInfo.textContent = `Đang kiểm tra số đề & số câu của ${subject} trên web...`;
+
+  try {
+    const parser = new DOMParser();
+    const visited = new Set();
+    const pending = [startUrl];
+    const seenIds = new Set();
+    const exams = [];
+    let title = "";
+    let pageCount = 0;
+
+    while (pending.length > 0 && pageCount < 10) {
+      const url = pending.shift();
+      if (visited.has(url)) continue;
+      visited.add(url);
+      pageCount += 1;
+
+      const resp = await fetch(url, { credentials: "include", cache: "no-store" });
+      if (seq !== webCheckSeq) return;
+
+      if (resp.status === 404) {
+        lastWebExamsInfo = null;
+        resetLimitOptionLabels();
+        els.subjectWebInfo.className = "subject-web-info is-warn";
+        els.subjectWebInfo.textContent = `⚠️ Không tìm thấy môn "${subject}" trên futhanhlam.tech.`;
+        return;
+      }
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+
+      const html = await resp.text();
+      if (seq !== webCheckSeq) return;
+      const doc = parser.parseFromString(html, "text/html");
+
+      if (!doc.querySelector("main.fuo-main .fuo-tabs-bar")) {
+        lastWebExamsInfo = null;
+        resetLimitOptionLabels();
+        els.subjectWebInfo.className = "subject-web-info is-warn";
+        els.subjectWebInfo.textContent = `⚠️ Không tìm thấy môn "${subject}" hoặc chưa đăng nhập futhanhlam.tech.`;
+        return;
+      }
+
+      if (!title) {
+        const h1 = doc.querySelector(".fuo-page-header h1");
+        title = h1 ? (h1.textContent || "").replace(/\s+/g, " ").trim() : subject;
+      }
+
+      for (const item of parseExamsFromDocument(doc, examType)) {
+        if (!seenIds.has(item.id)) {
+          seenIds.add(item.id);
+          exams.push(item);
+        }
+      }
+
+      const nextLinks = Array.from(doc.querySelectorAll('.pagination a[href^="/subjects/"]'));
+      for (const a of nextLinks) {
+        const href = a.getAttribute("href") || "";
+        if (!href) continue;
+        const fullUrl = new URL(href, "https://futhanhlam.tech").toString();
+        if (!visited.has(fullUrl) && !pending.includes(fullUrl)) {
+          pending.push(fullUrl);
+        }
+      }
+    }
+
+    lastWebExamsInfo = { subject, examType, title, exams };
+    renderSubjectWebSummary();
+  } catch (err) {
+    if (seq !== webCheckSeq) return;
+    lastWebExamsInfo = null;
+    resetLimitOptionLabels();
+    els.subjectWebInfo.className = "subject-web-info is-warn";
+    els.subjectWebInfo.textContent = `⚠️ Không kiểm tra được môn ${subject} trên web (${err && err.message ? err.message : "lỗi mạng"}).`;
+  } finally {
+    if (seq === webCheckSeq) {
+      els.btnRefreshSubject.disabled = false;
+      els.btnRefreshSubject.textContent = "🔄 Cập nhật";
+    }
+  }
+}
+
+async function refreshSubjectAll() {
+  saveUiPrefs();
+  await Promise.all([fetchStatus(), checkSubjectOnWeb()]);
+}
 
 function extractSubjectFromUrl(url) {
   if (!url) return "";
@@ -339,16 +546,39 @@ function wireEvents() {
   els.btnOpenHtml.addEventListener("click", openHtmlStudy);
   els.btnOpenOutput.addEventListener("click", openOutputFolder);
   els.btnSaveEnv.addEventListener("click", saveEnvConfig);
+  els.btnRefreshSubject.addEventListener("click", refreshSubjectAll);
 
-  [els.subjectInput, els.typeSelect, els.limitSelect, els.headlessCheck].forEach((el) => {
-    el.addEventListener("change", () => {
-      saveUiPrefs();
-      fetchStatus();
-    });
+  els.typeSelect.addEventListener("change", () => {
+    refreshSubjectAll();
+  });
+
+  els.limitSelect.addEventListener("change", () => {
+    saveUiPrefs();
+    renderSubjectWebSummary();
+    fetchStatus();
+  });
+
+  els.headlessCheck.addEventListener("change", () => {
+    saveUiPrefs();
+  });
+
+  els.subjectInput.addEventListener("change", () => {
+    saveUiPrefs();
+    fetchStatus();
+  });
+
+  els.subjectInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      refreshSubjectAll();
+    }
   });
 
   els.subjectInput.addEventListener("input", () => {
     els.subjectInput.value = els.subjectInput.value.toUpperCase();
+    if (!lastWebExamsInfo || lastWebExamsInfo.subject !== getSubject()) {
+      resetLimitOptionLabels();
+    }
   });
 }
 
@@ -356,6 +586,7 @@ function wireEvents() {
   wireEvents();
   await initSubjectAndPrefs();
   await fetchStatus();
+  checkSubjectOnWeb();
   pollTimer = window.setInterval(fetchStatus, 1000);
   window.addEventListener("unload", () => {
     if (pollTimer) window.clearInterval(pollTimer);

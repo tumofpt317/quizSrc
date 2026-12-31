@@ -11,7 +11,7 @@
     <!-- Header -->
     <header class="header">
       <div class="brand">
-        <div class="brand-logo">Q</div>
+        <img class="brand-logo" src="icons/icon48.png" alt="FU Quiz Tool" width="34" height="34" />
         <div>
           <div class="brand-title">FU Quiz Tool</div>
           <div class="brand-sub">Điều khiển Terminal phía sau</div>
@@ -30,11 +30,21 @@
 
     <!-- Subject & Options -->
     <section class="card">
-      <div class="row-2">
-        <label class="field">
-          <span>Mã môn</span>
+      <div class="field">
+        <span>Mã môn</span>
+        <div class="subject-row">
           <input id="subjectInput" type="text" placeholder="ENW493C" maxlength="15" />
-        </label>
+          <button id="btnRefreshSubject" type="button" class="btn btn-refresh" title="Cập nhật tên môn, số đề và số câu trên web">
+            🔄 Cập nhật
+          </button>
+        </div>
+      </div>
+
+      <div id="subjectWebInfo" class="subject-web-info is-idle">
+        Nhập mã môn rồi nhấn <strong>Cập nhật</strong> để xem số đề &amp; số câu cần quét.
+      </div>
+
+      <div class="row-2 compact-row">
         <label class="field">
           <span>Loại đề</span>
           <select id="typeSelect">
@@ -43,9 +53,6 @@
             <option value="all">Tất cả</option>
           </select>
         </label>
-      </div>
-
-      <div class="row-2 compact-row">
         <label class="field">
           <span>Số đề lấy</span>
           <select id="limitSelect">
@@ -55,11 +62,12 @@
             <option value="5">5 đề</option>
           </select>
         </label>
-        <label class="checkbox-field">
-          <input id="headlessCheck" type="checkbox" />
-          <span>Chạy ẩn trình duyệt</span>
-        </label>
       </div>
+
+      <label class="checkbox-field compact-check">
+        <input id="headlessCheck" type="checkbox" />
+        <span>Chạy ẩn trình duyệt</span>
+      </label>
     </section>
 
     <!-- Quick Status Pills -->
@@ -73,11 +81,11 @@
         <strong id="keyState">—</strong>
       </div>
       <div class="stat-chip">
-        <span class="stat-label">Đề / Câu</span>
+        <span class="stat-label">Đã tải (Đề/Câu)</span>
         <strong id="rawStats">0 / 0</strong>
       </div>
       <div class="stat-chip">
-        <span class="stat-label">OCR / Gộp</span>
+        <span class="stat-label">OCR / Đã gộp</span>
         <strong id="ocrMergeStats">0 / 0</strong>
       </div>
     </section>

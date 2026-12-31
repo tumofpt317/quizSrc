@@ -53,17 +53,13 @@ body {
 }
 
 .brand-logo {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb, #0ea5e9);
-  color: #fff;
-  font-weight: 800;
-  font-size: 17px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 8px rgba(37, 99, 235, 0.28));
 }
 
 .brand-title {
@@ -166,6 +162,73 @@ body {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.subject-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.subject-row input {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.btn-refresh {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.btn-refresh:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
+.subject-web-info {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: #475569;
+  word-break: break-word;
+}
+
+.subject-web-info.is-ok {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.subject-web-info.is-warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.subject-web-info.is-loading {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.subject-web-info .sw-title {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.compact-check {
+  margin-top: 7px;
+  padding-bottom: 0;
 }
 
 .checkbox-field {

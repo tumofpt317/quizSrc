@@ -59,7 +59,7 @@
     .fab {
       border: none;
       border-radius: 999px;
-      padding: 10px 16px;
+      padding: 8px 15px 8px 10px;
       background: linear-gradient(135deg, #2563eb, #0284c7);
       color: #fff;
       font-size: 13px;
@@ -68,7 +68,14 @@
       box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
+    }
+    .fab-logo {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      display: block;
+      flex-shrink: 0;
     }
     .fab:hover {
       filter: brightness(1.06);
@@ -84,10 +91,31 @@
   const iframe = document.createElement("iframe");
   iframe.title = "FU Quiz Tool Panel";
 
+  const logoUrl = chrome.runtime.getURL("icons/icon48.png");
+
   const fab = document.createElement("button");
   fab.type = "button";
   fab.className = "fab";
-  fab.textContent = "🛠️ Quiz Tool";
+
+  function renderFabContent(open) {
+    fab.replaceChildren();
+    if (open) {
+      const label = document.createElement("span");
+      label.textContent = "✕ Đóng Quiz Tool";
+      fab.appendChild(label);
+    } else {
+      const img = document.createElement("img");
+      img.className = "fab-logo";
+      img.src = logoUrl;
+      img.alt = "";
+      const label = document.createElement("span");
+      label.textContent = "Quiz Tool";
+      fab.appendChild(img);
+      fab.appendChild(label);
+    }
+  }
+
+  renderFabContent(false);
 
   let isOpen = false;
   fab.addEventListener("click", () => {
@@ -97,10 +125,10 @@
       const base = chrome.runtime.getURL("popup.html");
       iframe.src = subject ? `${base}?subject=${encodeURIComponent(subject)}` : base;
       panel.classList.add("open");
-      fab.textContent = "✕ Đóng Quiz Tool";
+      renderFabContent(true);
     } else {
       panel.classList.remove("open");
-      fab.textContent = "🛠️ Quiz Tool";
+      renderFabContent(false);
     }
   });
 

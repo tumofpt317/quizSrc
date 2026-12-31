@@ -9,6 +9,7 @@ Quy tắc hiển thị:
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import logging
@@ -183,17 +184,36 @@ def parse_markdown_file(md_path: Path) -> tuple[str, list[dict[str, Any]]]:
     return title, questions
 
 
+def _load_brand_logo_data_uri() -> str:
+    """Đọc logo Extension thành data URI để nhúng thẳng vào file HTML độc lập."""
+    logo_path = config.BASE_DIR / "extension" / "icons" / "icon48.png"
+    try:
+        if logo_path.exists():
+            encoded = base64.b64encode(logo_path.read_bytes()).decode("ascii")
+            return f"data:image/png;base64,{encoded}"
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Không nhúng được logo vào HTML: %s", exc)
+    return ""
+
+
 def _render_study_html(title: str, questions: list[dict[str, Any]]) -> str:
     """Sinh file HTML độc lập duy nhất (CSS + JS nhúng sẵn, mở offline mượt)."""
     safe_title = html.escape(title)
     data_json = json.dumps(questions, ensure_ascii=False).replace("</", "<\\/")
+    logo_uri = _load_brand_logo_data_uri()
+    favicon_tag = (
+        f'\n  <link rel="icon" type="image/png" href="{logo_uri}" />' if logo_uri else ""
+    )
+    brand_icon_tag = (
+        f'<img class="brand-icon" src="{logo_uri}" alt="" />' if logo_uri else ""
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{safe_title}</title>
+  <title>{safe_title}</title>{favicon_tag}
   <style>
     :root {{
       --bg: #f1f5f9;
@@ -266,6 +286,19 @@ def _render_study_html(title: str, questions: list[dict[str, Any]]) -> str:
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
+    }}
+    .brand-head {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }}
+    .brand-icon {{
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      flex-shrink: 0;
+      display: block;
     }}
     h1 {{
       margin: 0;
@@ -520,7 +553,10 @@ def _render_study_html(title: str, questions: list[dict[str, Any]]) -> str:
   <header class="topbar">
     <div class="topbar-inner">
       <div class="head-row">
-        <h1>{safe_title}</h1>
+        <div class="brand-head">
+          {brand_icon_tag}
+          <h1>{safe_title}</h1>
+        </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <span id="scorePill" class="score-pill" hidden></span>
           <button id="themeBtn" class="btn" type="button" title="Đổi giao diện Sáng / Tối">🌙 Tối</button>
