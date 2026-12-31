@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FU Quiz Tool</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-logo">Q</div>
+        <div>
+          <div class="brand-title">FU Quiz Tool</div>
+          <div class="brand-sub">Điều khiển Terminal phía sau</div>
+        </div>
+      </div>
+      <span id="bridgeBadge" class="status-pill is-offline">● Chưa kết nối</span>
+    </header>
+
+    <!-- Offline helper notice -->
+    <section id="offlineBox" class="card offline-card" hidden>
+      <div class="offline-title">Chưa bật Terminal Bridge!</div>
+      <div class="offline-desc">
+        Hãy nháy đúp file <code>start_bridge.bat</code> trong thư mục <code>d:\Tool\QuizSrc</code> để mở server nền, sau đó bảng này sẽ tự kết nối.
+      </div>
+    </section>
+
+    <!-- Subject & Options -->
+    <section class="card">
+      <div class="row-2">
+        <label class="field">
+          <span>Mã môn</span>
+          <input id="subjectInput" type="text" placeholder="ENW493C" maxlength="15" />
+        </label>
+        <label class="field">
+          <span>Loại đề</span>
+          <select id="typeSelect">
+            <option value="FE">Đề FE</option>
+            <option value="PE">Đề PE</option>
+            <option value="all">Tất cả</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row-2 compact-row">
+        <label class="field">
+          <span>Số đề lấy</span>
+          <select id="limitSelect">
+            <option value="">Toàn bộ đề</option>
+            <option value="1">Thử 1 đề</option>
+            <option value="3">3 đề</option>
+            <option value="5">5 đề</option>
+          </select>
+        </label>
+        <label class="checkbox-field">
+          <input id="headlessCheck" type="checkbox" />
+          <span>Chạy ẩn trình duyệt</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Quick Status Pills -->
+    <section class="stats-grid">
+      <div class="stat-chip">
+        <span class="stat-label">Đăng nhập</span>
+        <strong id="loginState">—</strong>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-label">Gemini Key</span>
+        <strong id="keyState">—</strong>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-label">Đề / Câu</span>
+        <strong id="rawStats">0 / 0</strong>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-label">OCR / Gộp</span>
+        <strong id="ocrMergeStats">0 / 0</strong>
+      </div>
+    </section>
+
+    <!-- Action Buttons -->
+    <section class="card actions-card">
+      <button id="btnRunAll" class="btn btn-primary btn-full" data-action="run_all">
+        🚀 Chạy trọn gói (Tải → OCR → Gộp → Xuất)
+      </button>
+
+      <button id="btnRepair" class="btn btn-warn-soft btn-full" data-action="repair">
+        🔧 Quét &amp; Sửa câu lỗi (ảnh / OCR)
+      </button>
+
+      <div class="btn-grid">
+        <button id="btnLogin" class="btn btn-soft" data-action="login">
+          🔐 Đăng nhập
+        </button>
+        <button id="btnScrape" class="btn btn-soft" data-action="scrape">
+          📥 Thu thập đề
+        </button>
+        <button id="btnOcr" class="btn btn-soft" data-action="ocr">
+          🤖 Đọc ảnh OCR
+        </button>
+        <button id="btnMerge" class="btn btn-soft" data-action="merge">
+          🧩 Lọc trùng &amp; Gộp
+        </button>
+        <button id="btnExport" class="btn btn-soft" data-action="export">
+          📄 Xuất Markdown (.md)
+        </button>
+        <button id="btnOpenOutput" class="btn btn-outline">
+          📂 Mở Output
+        </button>
+      </div>
+
+      <button id="btnStop" class="btn btn-danger btn-full" hidden>
+        ⏹ Dừng tác vụ đang chạy
+      </button>
+
+      <div id="exportedFiles" class="exported-files" hidden></div>
+    </section>
+
+    <!-- Live Job Progress & Terminal Log -->
+    <section class="card log-card">
+      <div class="log-head">
+        <div class="log-title">
+          <span id="jobDot" class="job-dot is-idle"></span>
+          <span id="jobLabel">Sẵn sàng</span>
+        </div>
+        <span id="progressText" class="progress-text"></span>
+      </div>
+      <div id="progressBarWrap" class="progress-wrap" hidden>
+        <div id="progressBarFill" class="progress-fill" style="width: 0%"></div>
+      </div>
+      <pre id="logOutput" class="log-output">Nhấn một nút ở trên để chạy lệnh trong Terminal phía sau...</pre>
+    </section>
+
+    <!-- Settings Accordion -->
+    <details class="card settings-card">
+      <summary>⚙️ Cài đặt Gemini API Key</summary>
+      <div class="settings-body">
+        <label class="field">
+          <span>GEMINI_API_KEY</span>
+          <input id="apiKeyInput" type="password" placeholder="Dán API key từ Google AI Studio..." />
+        </label>
+        <label class="field">
+          <span>Model OCR</span>
+          <select id="modelSelect">
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (nhanh, tiết kiệm)</option>
+            <option value="gemini-helium">gemini-helium</option>
+            <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+          </select>
+        </label>
+        <button id="btnSaveEnv" class="btn btn-soft btn-full">💾 Lưu cấu hình .env</button>
+        <div id="saveEnvMsg" class="save-msg"></div>
+      </div>
+    </details>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

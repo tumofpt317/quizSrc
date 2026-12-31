@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "FU Quiz Tool — Bảng điều khiển",
+  "version": "1.0.0",
+  "description": "Bảng nút bấm điều khiển tool Python (Playwright + Gemini OCR) để thu thập, lọc trùng và xuất đề ôn tập từ futhanhlam.tech.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*",
+    "https://futhanhlam.tech/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "FU Quiz Tool",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://futhanhlam.tech/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "popup.html",
+        "popup.css",
+        "popup.js",
+        "icons/*"
+      ],
+      "matches": [
+        "https://futhanhlam.tech/*"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+playwright>=1.48.0
+google-genai>=3.8.0
+python-dotenv>=1.0.1
+rapidfuzz>=3.9.0
+openpyxl>=3.1.5
+Pillow>=10.4.0
